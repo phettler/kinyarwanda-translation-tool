@@ -8,7 +8,20 @@ A full-stack document translation application with a React frontend and FastAPI 
 - Node.js 18+
 - Google Gemini API key
 
-## Setup
+## Quick Start (Windows)
+
+```powershell
+# 1. Create .env file with your Gemini API key
+echo "GEMINI_API_KEY=your_key_here" > .env
+
+# 2. Run setup (installs all dependencies)
+.\setup.ps1
+
+# 3. Start the application
+.\start.ps1
+```
+
+## Manual Setup
 
 ### 1. Environment Variables
 
@@ -42,6 +55,10 @@ npm install
 ```
 
 ## Running the Application
+
+**Windows (Easy):** `.\start.ps1`
+
+**Manual:**
 
 ### Start Backend (Terminal 1)
 
