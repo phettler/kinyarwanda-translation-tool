@@ -4,7 +4,7 @@ import type { TranslationDocument, Segment, DocumentSummary } from './api';
 import {
   uploadDocument,
   getDocument,
-  translateDocument,
+  translateSegments,
   updateSegment,
   exportDocument,
   listDocuments,
@@ -25,7 +25,7 @@ function TranslationEditor({ documentId }: { documentId: string }) {
   });
 
   const translateMutation = useMutation({
-    mutationFn: (segmentId: string) => translateDocument(documentId, segmentId),
+    mutationFn: (segmentIds: string[]) => translateSegments(documentId, segmentIds),
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ['document', documentId] });
     },
@@ -71,6 +71,34 @@ function TranslationEditor({ documentId }: { documentId: string }) {
   const approvedCount = doc.segments.filter(s => s.approved).length;
   const progress = Math.round((translatedCount / doc.segments.length) * 100);
 
+  // Group segments into sections (section starts with Heading style)
+  type Section = { heading: Segment | null; segments: Segment[] };
+  const sections: Section[] = [];
+  let currentSection: Section = { heading: null, segments: [] };
+
+  for (const segment of doc.segments) {
+    if (segment.style.toLowerCase().includes('heading')) {
+      if (currentSection.heading || currentSection.segments.length > 0) {
+        sections.push(currentSection);
+      }
+      currentSection = { heading: segment, segments: [] };
+    } else {
+      currentSection.segments.push(segment);
+    }
+  }
+  if (currentSection.heading || currentSection.segments.length > 0) {
+    sections.push(currentSection);
+  }
+
+  const getUntranslatedIds = (section: Section): string[] => {
+    const ids: string[] = [];
+    if (section.heading && !section.heading.target) ids.push(section.heading.id);
+    for (const seg of section.segments) {
+      if (!seg.target) ids.push(seg.id);
+    }
+    return ids;
+  };
+
   return (
     <div className="editor-container">
       <div className="toolbar">
@@ -97,60 +125,84 @@ function TranslationEditor({ documentId }: { documentId: string }) {
       </div>
 
       <div className="segments-list">
-        {doc.segments.map((segment) => (
-          <div key={segment.id} className={`segment-row ${segment.approved ? 'approved' : ''}`}>
-            <div className="segment-source">
-              <span className="style-tag">{segment.style}</span>
-              <p>{segment.source}</p>
+        {sections.map((section, sectionIndex) => {
+          const untranslatedIds = getUntranslatedIds(section);
+          const allSegmentsInSection = section.heading
+            ? [section.heading, ...section.segments]
+            : section.segments;
+
+          const renderSegment = (segment: Segment) => (
+            <div key={segment.id} className={`segment-row ${segment.approved ? 'approved' : ''}`}>
+              <div className="segment-source">
+                <span className="style-tag">{segment.style}</span>
+                <p>{segment.source}</p>
+              </div>
+              <div className="segment-target">
+                {editingId === segment.id ? (
+                  <div className="edit-area">
+                    <textarea
+                      value={editText}
+                      onChange={(e) => setEditText(e.target.value)}
+                      rows={4}
+                      autoFocus
+                    />
+                    <div className="edit-actions">
+                      <button onClick={() => saveEdit(segment.id)} className="btn-small btn-primary">
+                        Save
+                      </button>
+                      <button onClick={() => setEditingId(null)} className="btn-small">
+                        Cancel
+                      </button>
+                    </div>
+                  </div>
+                ) : (
+                  <div className="target-content">
+                    <p className={segment.target ? '' : 'empty'}>
+                      {segment.target || '[Not translated]'}
+                    </p>
+                    <div className="segment-actions">
+                      {!segment.target && (
+                        <button
+                          onClick={() => translateMutation.mutate([segment.id])}
+                          disabled={translateMutation.isPending}
+                          className="btn-small btn-primary"
+                        >
+                          {translateMutation.isPending ? '...' : 'Translate'}
+                        </button>
+                      )}
+                      <button onClick={() => startEdit(segment)} className="btn-small">
+                        Edit
+                      </button>
+                      {segment.target && !segment.approved && (
+                        <button onClick={() => approveSegment(segment)} className="btn-small btn-approve">
+                          Approve
+                        </button>
+                      )}
+                      {segment.approved && <span className="approved-badge">Approved</span>}
+                    </div>
+                  </div>
+                )}
+              </div>
             </div>
-            <div className="segment-target">
-              {editingId === segment.id ? (
-                <div className="edit-area">
-                  <textarea
-                    value={editText}
-                    onChange={(e) => setEditText(e.target.value)}
-                    rows={4}
-                    autoFocus
-                  />
-                  <div className="edit-actions">
-                    <button onClick={() => saveEdit(segment.id)} className="btn-small btn-primary">
-                      Save
-                    </button>
-                    <button onClick={() => setEditingId(null)} className="btn-small">
-                      Cancel
-                    </button>
-                  </div>
-                </div>
-              ) : (
-                <div className="target-content">
-                  <p className={segment.target ? '' : 'empty'}>
-                    {segment.target || '[Not translated]'}
-                  </p>
-                  <div className="segment-actions">
-                    {!segment.target && (
-                      <button
-                        onClick={() => translateMutation.mutate(segment.id)}
-                        disabled={translateMutation.isPending}
-                        className="btn-small btn-primary"
-                      >
-                        {translateMutation.isPending ? '...' : 'Translate'}
-                      </button>
-                    )}
-                    <button onClick={() => startEdit(segment)} className="btn-small">
-                      Edit
-                    </button>
-                    {segment.target && !segment.approved && (
-                      <button onClick={() => approveSegment(segment)} className="btn-small btn-approve">
-                        Approve
-                      </button>
-                    )}
-                    {segment.approved && <span className="approved-badge">Approved</span>}
-                  </div>
+          );
+
+          return (
+            <div key={sectionIndex} className="section-group">
+              {untranslatedIds.length > 0 && (
+                <div className="section-header">
+                  <button
+                    onClick={() => translateMutation.mutate(untranslatedIds)}
+                    disabled={translateMutation.isPending}
+                    className="btn-section-translate"
+                  >
+                    {translateMutation.isPending ? 'Translating...' : `Translate Section (${untranslatedIds.length})`}
+                  </button>
                 </div>
               )}
+              {allSegmentsInSection.map(renderSegment)}
             </div>
-          </div>
-        ))}
+          );
+        })}
       </div>
     </div>
   );

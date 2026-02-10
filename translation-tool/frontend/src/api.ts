@@ -47,10 +47,10 @@ export const listDocuments = async (): Promise<DocumentSummary[]> => {
   return response.data;
 };
 
-export const translateDocument = async (documentId: string, segmentId?: string): Promise<void> => {
+export const translateSegments = async (documentId: string, segmentIds: string[]): Promise<void> => {
   await api.post(`/documents/${documentId}/translate`, {
     document_id: documentId,
-    segment_ids: segmentId ? [segmentId] : undefined
+    segment_ids: segmentIds.length > 0 ? segmentIds : undefined
   });
 };
 
